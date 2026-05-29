@@ -1,0 +1,16 @@
+{
+  "name": "ml-models",
+  "sourceRoot": "services/ml-models",
+  "projectType": "application",
+  "tags": ["lang:python", "type:service", "scope:ml"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["pythonSource"],
+      "options": {
+        "command": "echo 'ML models — no tests yet (POC placeholder)'",
+        "cwd": "services/ml-models"
+      }
+    }
+  }
+}

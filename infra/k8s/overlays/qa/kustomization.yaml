@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: polyforge-qa
+
+resources:
+  - namespace.yaml
+  - ../../base/control-plane
+  - ../../base/scheduler
+  - ../../base/web-app
+
+patches:
+  # QA: 2 replicas per service
+  - target:
+      kind: Deployment
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 2
+
+images:
+  - name: IMAGE_PLACEHOLDER
+    newName: us-central1-docker.pkg.dev/PROJECT_ID/polyforge-qa/IMAGE
+    newTag: latest

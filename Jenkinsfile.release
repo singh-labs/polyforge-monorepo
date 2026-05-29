@@ -1,0 +1,422 @@
+// =============================================================================
+// Polyforge Release Promotion Pipeline
+// =============================================================================
+// Manual pipeline for controlled release lifecycle:
+//   create-rc       → Build RC image, tag in Git, deploy to QA
+//   promote-to-qa   → Re-tag DEV image for QA, deploy to QA cluster
+//   promote-to-prod → Re-tag QA image for PROD, canary then full rollout
+//   rollback        → kubectl rollout undo on the target environment
+// =============================================================================
+
+pipeline {
+    agent {
+        kubernetes {
+            label 'polyforge-release'
+            defaultContainer 'tools'
+            yaml """
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: polyforge-release
+spec:
+  serviceAccountName: jenkins-ci
+  containers:
+    - name: tools
+      image: google/cloud-sdk:slim
+      command: ['cat']
+      tty: true
+      resources:
+        requests:
+          cpu: '500m'
+          memory: 1Gi
+    - name: docker
+      image: gcr.io/kaniko-project/executor:debug
+      command: ['cat']
+      tty: true
+      volumeMounts:
+        - name: docker-config
+          mountPath: /kaniko/.docker
+  volumes:
+    - name: docker-config
+      secret:
+        secretName: docker-registry-credentials
+"""
+        }
+    }
+
+    parameters {
+        choice(
+            name: 'SERVICE',
+            choices: [
+                'control-plane',
+                'scheduler',
+                'agent',
+                'web-app',
+                'ml-models',
+                'api-automation',
+                'ui-automation'
+            ],
+            description: 'Service to release'
+        )
+        string(
+            name: 'VERSION',
+            defaultValue: '',
+            description: 'Semantic version (e.g. 1.2.0). Required for create-rc and promote-to-prod.'
+        )
+        choice(
+            name: 'ACTION',
+            choices: [
+                'create-rc',
+                'promote-to-qa',
+                'promote-to-prod',
+                'rollback'
+            ],
+            description: 'Release action to perform'
+        )
+        string(
+            name: 'SOURCE_TAG',
+            defaultValue: '',
+            description: 'Source image tag for promote-to-qa (e.g. v42-abc12345). Leave empty for create-rc.'
+        )
+        choice(
+            name: 'ROLLBACK_ENV',
+            choices: ['dev', 'qa', 'prod'],
+            description: 'Target environment for rollback action'
+        )
+    }
+
+    environment {
+        GCP_PROJECT  = credentials('gcp-project-id')
+        GCP_REGION   = 'us-central1'
+        REGISTRY_DEV  = "${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/polyforge-dev"
+        REGISTRY_QA   = "${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/polyforge-qa"
+        REGISTRY_PROD = "${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/polyforge-prod"
+        CLUSTER_DEV   = 'polyforge-dev'
+        CLUSTER_QA    = 'polyforge-qa'
+        CLUSTER_PROD  = 'polyforge-prod'
+    }
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+        ansiColor('xterm')
+    }
+
+    stages {
+        // =====================================================================
+        // Validation
+        // =====================================================================
+        stage('Validate Parameters') {
+            steps {
+                script {
+                    if (params.ACTION in ['create-rc', 'promote-to-prod'] && !params.VERSION) {
+                        error "VERSION is required for action '${params.ACTION}'"
+                    }
+                    if (params.VERSION && !(params.VERSION ==~ /^\d+\.\d+\.\d+$/)) {
+                        error "VERSION must be valid semver (e.g. 1.2.0), got: '${params.VERSION}'"
+                    }
+                    if (params.ACTION == 'promote-to-qa' && !params.SOURCE_TAG) {
+                        error "SOURCE_TAG is required for promote-to-qa (e.g. v42-abc12345)"
+                    }
+
+                    echo """
+                    ╔══════════════════════════════════════╗
+                    ║  Release Pipeline                    ║
+                    ╠══════════════════════════════════════╣
+                    ║  Service : ${params.SERVICE.padRight(25)}║
+                    ║  Action  : ${params.ACTION.padRight(25)}║
+                    ║  Version : ${(params.VERSION ?: 'N/A').padRight(25)}║
+                    ╚══════════════════════════════════════╝
+                    """
+                }
+            }
+        }
+
+        // =====================================================================
+        // ACTION: create-rc
+        // Build a release candidate, tag it, push image, deploy to QA
+        // =====================================================================
+        stage('Create Release Candidate') {
+            when { expression { params.ACTION == 'create-rc' } }
+            stages {
+                stage('RC: Determine RC Number') {
+                    steps {
+                        script {
+                            // Find next RC number by checking existing tags
+                            def existing = sh(
+                                script: "git tag -l '${params.SERVICE}/v${params.VERSION}-rc.*' | sort -V | tail -1",
+                                returnStdout: true
+                            ).trim()
+
+                            def rcNumber = 1
+                            if (existing) {
+                                def matcher = existing =~ /rc\.(\d+)$/
+                                if (matcher.find()) {
+                                    rcNumber = matcher[0][1].toInteger() + 1
+                                }
+                            }
+
+                            env.RC_TAG = "${params.SERVICE}/v${params.VERSION}-rc.${rcNumber}"
+                            env.IMAGE_TAG = "v${params.VERSION}-rc.${rcNumber}"
+                            echo "Release candidate tag: ${env.RC_TAG}"
+                        }
+                    }
+                }
+
+                stage('RC: Build & Push Image') {
+                    steps {
+                        container('docker') {
+                            sh """
+                                /kaniko/executor \
+                                    --context=\${WORKSPACE} \
+                                    --dockerfile=services/${params.SERVICE}/Dockerfile \
+                                    --destination=${REGISTRY_QA}/${params.SERVICE}:${env.IMAGE_TAG} \
+                                    --cache=true \
+                                    --cache-repo=${REGISTRY_QA}/${params.SERVICE}/cache
+                            """
+                        }
+                    }
+                }
+
+                stage('RC: Git Tag') {
+                    steps {
+                        script {
+                            sh """
+                                git config user.email 'ci@polyforge.dev'
+                                git config user.name 'Polyforge CI'
+                                git tag -a '${env.RC_TAG}' -m 'Release candidate ${env.RC_TAG}'
+                                git push origin '${env.RC_TAG}'
+                            """
+                        }
+                    }
+                }
+
+                stage('RC: Deploy to QA') {
+                    steps {
+                        container('tools') {
+                            sh """
+                                gcloud container clusters get-credentials ${CLUSTER_QA} \
+                                    --region ${GCP_REGION} --project ${GCP_PROJECT}
+
+                                cd infra/k8s/overlays/qa
+                                kustomize edit set image IMAGE_PLACEHOLDER=${REGISTRY_QA}/${params.SERVICE}:${env.IMAGE_TAG}
+                                kustomize build . | kubectl apply -f - -n polyforge-qa
+                                kubectl rollout status deployment/${params.SERVICE} \
+                                    -n polyforge-qa --timeout=300s
+                            """
+                            echo "✅ RC ${env.RC_TAG} deployed to QA"
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // ACTION: promote-to-qa
+        // Re-tag an existing DEV image and deploy to QA
+        // =====================================================================
+        stage('Promote to QA') {
+            when { expression { params.ACTION == 'promote-to-qa' } }
+            stages {
+                stage('QA: Re-tag Image') {
+                    steps {
+                        container('tools') {
+                            sh """
+                                gcloud artifacts docker tags add \
+                                    ${REGISTRY_DEV}/${params.SERVICE}:${params.SOURCE_TAG} \
+                                    ${REGISTRY_QA}/${params.SERVICE}:${params.SOURCE_TAG}
+                            """
+                        }
+                    }
+                }
+
+                stage('QA: Deploy') {
+                    steps {
+                        container('tools') {
+                            sh """
+                                gcloud container clusters get-credentials ${CLUSTER_QA} \
+                                    --region ${GCP_REGION} --project ${GCP_PROJECT}
+
+                                cd infra/k8s/overlays/qa
+                                kustomize edit set image IMAGE_PLACEHOLDER=${REGISTRY_QA}/${params.SERVICE}:${params.SOURCE_TAG}
+                                kustomize build . | kubectl apply -f - -n polyforge-qa
+                                kubectl rollout status deployment/${params.SERVICE} \
+                                    -n polyforge-qa --timeout=300s
+                            """
+                            echo "✅ ${params.SERVICE}:${params.SOURCE_TAG} promoted to QA"
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // ACTION: promote-to-prod
+        // Re-tag QA image for PROD, canary deploy (25%), then full rollout
+        // =====================================================================
+        stage('Promote to Production') {
+            when { expression { params.ACTION == 'promote-to-prod' } }
+            stages {
+                stage('PROD: Approval') {
+                    steps {
+                        input message: "Deploy ${params.SERVICE} v${params.VERSION} to PRODUCTION?",
+                              ok: 'Deploy to Prod',
+                              submitter: 'release-managers'
+                    }
+                }
+
+                stage('PROD: Re-tag Image') {
+                    steps {
+                        container('tools') {
+                            script {
+                                // Find the latest RC tag for this version
+                                def rcTag = sh(
+                                    script: "git tag -l '${params.SERVICE}/v${params.VERSION}-rc.*' | sort -V | tail -1",
+                                    returnStdout: true
+                                ).trim()
+
+                                if (!rcTag) {
+                                    error "No RC tag found for ${params.SERVICE}/v${params.VERSION}"
+                                }
+
+                                def imageRcTag = rcTag.replace("${params.SERVICE}/", '')
+                                env.PROD_IMAGE_TAG = "v${params.VERSION}"
+
+                                sh """
+                                    gcloud artifacts docker tags add \
+                                        ${REGISTRY_QA}/${params.SERVICE}:${imageRcTag} \
+                                        ${REGISTRY_PROD}/${params.SERVICE}:${env.PROD_IMAGE_TAG}
+                                """
+                            }
+                        }
+                    }
+                }
+
+                stage('PROD: Canary Deploy (25%)') {
+                    steps {
+                        container('tools') {
+                            sh """
+                                gcloud container clusters get-credentials ${CLUSTER_PROD} \
+                                    --region ${GCP_REGION} --project ${GCP_PROJECT}
+
+                                cd infra/k8s/overlays/prod
+                                kustomize edit set image IMAGE_PLACEHOLDER=${REGISTRY_PROD}/${params.SERVICE}:${env.PROD_IMAGE_TAG}
+
+                                # Scale canary to 25% of total replicas
+                                kubectl set image deployment/${params.SERVICE} \
+                                    ${params.SERVICE}=${REGISTRY_PROD}/${params.SERVICE}:${env.PROD_IMAGE_TAG} \
+                                    -n polyforge-prod
+
+                                # Pause rollout for manual verification
+                                kubectl rollout pause deployment/${params.SERVICE} -n polyforge-prod
+
+                                echo "⏸  Canary deployed — verify before proceeding"
+                            """
+                        }
+                    }
+                }
+
+                stage('PROD: Canary Verification') {
+                    steps {
+                        input message: "Canary for ${params.SERVICE} v${params.VERSION} looks healthy?",
+                              ok: 'Resume Full Rollout',
+                              submitter: 'release-managers'
+                    }
+                }
+
+                stage('PROD: Full Rollout') {
+                    steps {
+                        container('tools') {
+                            sh """
+                                kubectl rollout resume deployment/${params.SERVICE} -n polyforge-prod
+                                kubectl rollout status deployment/${params.SERVICE} \
+                                    -n polyforge-prod --timeout=600s
+                            """
+                        }
+                    }
+                }
+
+                stage('PROD: Git Tag Release') {
+                    steps {
+                        script {
+                            def releaseTag = "${params.SERVICE}/v${params.VERSION}"
+                            sh """
+                                git config user.email 'ci@polyforge.dev'
+                                git config user.name 'Polyforge CI'
+                                git tag -a '${releaseTag}' -m 'Release ${releaseTag}'
+                                git push origin '${releaseTag}'
+                            """
+                            echo "✅ ${releaseTag} released to PRODUCTION"
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // ACTION: rollback
+        // =====================================================================
+        stage('Rollback') {
+            when { expression { params.ACTION == 'rollback' } }
+            stages {
+                stage('Rollback: Confirm') {
+                    steps {
+                        input message: "Rollback ${params.SERVICE} in ${params.ROLLBACK_ENV}?",
+                              ok: 'Confirm Rollback'
+                    }
+                }
+
+                stage('Rollback: Execute') {
+                    steps {
+                        container('tools') {
+                            script {
+                                def clusterMap = [
+                                    dev:  CLUSTER_DEV,
+                                    qa:   CLUSTER_QA,
+                                    prod: CLUSTER_PROD
+                                ]
+                                def ns = "polyforge-${params.ROLLBACK_ENV}"
+                                def cluster = clusterMap[params.ROLLBACK_ENV]
+
+                                sh """
+                                    gcloud container clusters get-credentials ${cluster} \
+                                        --region ${GCP_REGION} --project ${GCP_PROJECT}
+
+                                    echo "Current revision:"
+                                    kubectl rollout history deployment/${params.SERVICE} -n ${ns} | tail -5
+
+                                    kubectl rollout undo deployment/${params.SERVICE} -n ${ns}
+                                    kubectl rollout status deployment/${params.SERVICE} -n ${ns} --timeout=300s
+
+                                    echo "✅ Rollback complete for ${params.SERVICE} in ${ns}"
+                                """
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Post Actions
+    // =========================================================================
+    post {
+        success {
+            echo "Release pipeline [${params.ACTION}] completed for ${params.SERVICE}"
+        }
+        failure {
+            echo "Release pipeline [${params.ACTION}] FAILED for ${params.SERVICE}"
+            // Uncomment for Slack:
+            // slackSend(
+            //     channel: '#polyforge-releases',
+            //     color: 'danger',
+            //     message: "❌ Release ${params.ACTION} failed: ${params.SERVICE}\n${env.BUILD_URL}"
+            // )
+        }
+        always {
+            cleanWs()
+        }
+    }
+}

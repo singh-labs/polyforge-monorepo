@@ -1,0 +1,51 @@
+# === Node ===
+node_modules/
+dist/
+.nx/
+
+# === Python ===
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+htmlcov/
+coverage.xml
+
+# === Go ===
+vendor/
+*.out
+bin/
+
+# === IDE ===
+.idea/
+.vscode/
+*.swp
+*.swo
+*.sublime-*
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Docker ===
+docker-compose.override.yml
+
+# === Environment ===
+.env
+.env.local
+.env.*.local
+
+# === Wails ===
+services/agent/build/bin/
+
+# === Build artifacts ===
+*.exe
+*.dll
+*.so
+*.dylib
+
+.nx/installation
+.nx/cache
+.nx/workspace-data
+.nx/self-healing

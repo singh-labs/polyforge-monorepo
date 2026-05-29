@@ -1,0 +1,33 @@
+{
+  "name": "dbutils",
+  "sourceRoot": "libs/go/dbutils",
+  "projectType": "library",
+  "tags": ["lang:go", "type:lib", "scope:shared"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "outputs": [],
+      "options": {
+        "command": "go build ./libs/go/dbutils/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go test -race -v ./libs/go/dbutils/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go vet ./libs/go/dbutils/...",
+        "cwd": "{workspaceRoot}"
+      }
+    }
+  }
+}

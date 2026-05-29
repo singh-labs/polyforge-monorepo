@@ -1,0 +1,24 @@
+{
+  "name": "api-automation",
+  "sourceRoot": "api-automation",
+  "projectType": "application",
+  "tags": ["lang:python", "type:test", "scope:e2e"],
+  "implicitDependencies": ["control-plane", "scheduler"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["pythonSource"],
+      "options": {
+        "command": "python -m pytest tests/ -v --html=report.html --self-contained-html",
+        "cwd": "api-automation"
+      }
+    },
+    "test-smoke": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "python -m pytest tests/ -m smoke -v",
+        "cwd": "api-automation"
+      }
+    }
+  }
+}

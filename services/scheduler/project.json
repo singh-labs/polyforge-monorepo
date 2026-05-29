@@ -1,0 +1,42 @@
+{
+  "name": "scheduler",
+  "sourceRoot": "services/scheduler",
+  "projectType": "application",
+  "tags": ["lang:go", "type:service", "scope:backend"],
+  "implicitDependencies": ["logmon", "dbutils"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "outputs": ["{projectRoot}/bin/"],
+      "options": {
+        "command": "go build -o services/scheduler/bin/scheduler ./services/scheduler/cmd/scheduler",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go test -race -v ./services/scheduler/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go vet ./services/scheduler/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "docker": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "docker build -t scheduler -f services/scheduler/Dockerfile .",
+        "cwd": "{workspaceRoot}"
+      }
+    }
+  }
+}

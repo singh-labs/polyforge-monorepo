@@ -1,0 +1,23 @@
+{
+  "name": "ui-automation",
+  "sourceRoot": "ui-automation",
+  "projectType": "application",
+  "tags": ["lang:ts", "type:test", "scope:e2e"],
+  "implicitDependencies": ["web-app"],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx cypress run",
+        "cwd": "ui-automation"
+      }
+    },
+    "e2e-open": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx cypress open",
+        "cwd": "ui-automation"
+      }
+    }
+  }
+}

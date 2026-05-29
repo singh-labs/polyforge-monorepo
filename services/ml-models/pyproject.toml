@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml-models"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "ML Models — placeholder for POC"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]

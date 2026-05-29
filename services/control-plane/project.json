@@ -1,0 +1,49 @@
+{
+  "name": "control-plane",
+  "sourceRoot": "services/control-plane",
+  "projectType": "application",
+  "tags": ["lang:go", "type:service", "scope:backend"],
+  "implicitDependencies": ["logmon", "dbutils"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "outputs": ["{projectRoot}/bin/"],
+      "options": {
+        "command": "go build -o services/control-plane/bin/server ./services/control-plane/cmd/server",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go test -race -v ./services/control-plane/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "inputs": ["goSource"],
+      "options": {
+        "command": "go vet ./services/control-plane/...",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "go run ./services/control-plane/cmd/server",
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "docker": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "docker build -t control-plane -f services/control-plane/Dockerfile .",
+        "cwd": "{workspaceRoot}"
+      }
+    }
+  }
+}
