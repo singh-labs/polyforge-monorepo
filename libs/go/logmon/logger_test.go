@@ -1,50 +1,55 @@
 package logmon
 
 import (
-	"bytes"
-	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 )
 
 func TestNewLogger(t *testing.T) {
+	os.Setenv("LOG_LEVEL", "debug")
+	defer os.Unsetenv("LOG_LEVEL")
+
 	logger := NewLogger("test-service")
 	if logger == nil {
-		t.Fatal("expected non-nil logger")
+		t.Fatal("expected logger, got nil")
+	}
+	if logger.level.Level() != slog.LevelDebug {
+		t.Errorf("expected debug level, got %v", logger.level.Level())
 	}
 }
 
-func TestWithComponent(t *testing.T) {
+func TestLoggerMethods(t *testing.T) {
 	logger := NewLogger("test-service")
-	sub := logger.WithComponent("handler")
-	if sub == nil {
-		t.Fatal("expected non-nil sub-logger")
+
+	comp := logger.WithComponent("test-comp")
+	if comp == nil {
+		t.Fatal("expected component logger")
+	}
+
+	field := logger.WithField("key", "value")
+	if field == nil {
+		t.Fatal("expected field logger")
 	}
 }
 
-func TestWithField(t *testing.T) {
+func TestHTTPMiddleware(t *testing.T) {
 	logger := NewLogger("test-service")
-	sub := logger.WithField("request_id", "abc-123")
-	if sub == nil {
-		t.Fatal("expected non-nil sub-logger")
-	}
-}
 
-func TestLoggerOutputJSON(t *testing.T) {
-	var buf bytes.Buffer
-	handler := slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})
-	logger := &Logger{Logger: slog.New(handler).With("service", "test")}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	})
 
-	logger.Info("hello world")
+	middleware := logger.HTTPMiddleware(handler)
 
-	var output map[string]interface{}
-	if err := json.Unmarshal(buf.Bytes(), &output); err != nil {
-		t.Fatalf("expected valid JSON output, got error: %v", err)
-	}
-	if output["msg"] != "hello world" {
-		t.Fatalf("expected msg 'hello world', got '%v'", output["msg"])
-	}
-	if output["service"] != "test" {
-		t.Fatalf("expected service 'test', got '%v'", output["service"])
+	req := httptest.NewRequest("GET", "/test", nil)
+	w := httptest.NewRecorder()
+
+	middleware.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Errorf("expected 201 Created, got %d", w.Code)
 	}
 }

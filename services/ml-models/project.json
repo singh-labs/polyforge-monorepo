@@ -4,11 +4,18 @@
   "projectType": "application",
   "tags": ["lang:python", "type:service", "scope:ml"],
   "targets": {
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "python3 server.py",
+        "cwd": "services/ml-models"
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "inputs": ["pythonSource"],
       "options": {
-        "command": "echo 'ML models — no tests yet (POC placeholder)'",
+        "command": "python3 -m pytest tests/ -v",
         "cwd": "services/ml-models"
       }
     }

@@ -1,5 +1,5 @@
 # Control Plane — Go Service (single go.mod)
-FROM golang:1.23-alpine AS builder
+FROM golang:1.25-alpine AS builder
 WORKDIR /workspace
 
 # Copy go.mod and go.sum from root for dependency caching

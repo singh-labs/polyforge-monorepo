@@ -30,6 +30,13 @@
         "cwd": "{workspaceRoot}"
       }
     },
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "go run ./services/scheduler/cmd/scheduler",
+        "cwd": "{workspaceRoot}"
+      }
+    },
     "docker": {
       "executor": "nx:run-commands",
       "dependsOn": ["build"],

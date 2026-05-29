@@ -1,0 +1,74 @@
+services:
+  firebase-emulator:
+    build:
+      context: .
+      dockerfile: infra/docker/firebase.Dockerfile
+    container_name: firebase-emulator
+    working_dir: /app
+    volumes:
+      - ./firebase.json:/app/firebase.json
+      - ./.firebaserc:/app/.firebaserc
+      - ./firestore.rules:/app/firestore.rules
+    ports:
+      - "4000:4000" # Emulator UI
+      - "8082:8082" # Firestore
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ml-models:
+    build:
+      context: .
+      dockerfile: services/ml-models/Dockerfile
+    container_name: ml-models
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  control-plane:
+    build:
+      context: .
+      dockerfile: services/control-plane/Dockerfile
+    container_name: control-plane
+    environment:
+      - FIRESTORE_EMULATOR_HOST=firebase-emulator:8082
+      - GCP_PROJECT_ID=polyforge-dev
+      - LOG_LEVEL=debug
+      - PORT=8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      firebase-emulator:
+        condition: service_healthy
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: services/scheduler/Dockerfile
+    container_name: scheduler
+    environment:
+      - FIRESTORE_EMULATOR_HOST=firebase-emulator:8082
+      - GCP_PROJECT_ID=polyforge-dev
+      - LOG_LEVEL=debug
+      - ML_MODEL_URL=http://ml-models:5000/predict
+    depends_on:
+      firebase-emulator:
+        condition: service_healthy
+      ml-models:
+        condition: service_started
+
+  web-app:
+    build:
+      context: .
+      dockerfile: services/web-app/Dockerfile
+    container_name: web-app
+    ports:
+      - "3000:80" # Exposed on 3000 locally, nginx runs on 80 inside container
+    depends_on:
+      - control-plane

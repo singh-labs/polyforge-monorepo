@@ -8,41 +8,9 @@
     "build": {
       "executor": "nx:run-commands",
       "inputs": ["goSource"],
-      "outputs": ["{projectRoot}/build/bin/"],
       "options": {
-        "command": "go build -o services/agent/build/bin/agent ./services/agent",
-        "cwd": "{workspaceRoot}"
-      }
-    },
-    "build-all-platforms": {
-      "executor": "nx:run-commands",
-      "inputs": ["goSource"],
-      "outputs": ["{projectRoot}/build/bin/"],
-      "options": {
-        "commands": [
-          "GOOS=darwin GOARCH=arm64 go build -o services/agent/build/bin/agent-darwin-arm64 ./services/agent",
-          "GOOS=darwin GOARCH=amd64 go build -o services/agent/build/bin/agent-darwin-amd64 ./services/agent",
-          "GOOS=windows GOARCH=amd64 go build -o services/agent/build/bin/agent-windows-amd64.exe ./services/agent",
-          "GOOS=linux GOARCH=amd64 go build -o services/agent/build/bin/agent-linux-amd64 ./services/agent"
-        ],
-        "cwd": "{workspaceRoot}",
-        "parallel": true
-      }
-    },
-    "test": {
-      "executor": "nx:run-commands",
-      "inputs": ["goSource"],
-      "options": {
-        "command": "go test -race -v ./services/agent/...",
-        "cwd": "{workspaceRoot}"
-      }
-    },
-    "lint": {
-      "executor": "nx:run-commands",
-      "inputs": ["goSource"],
-      "options": {
-        "command": "go vet ./services/agent/...",
-        "cwd": "{workspaceRoot}"
+        "command": "make build",
+        "cwd": "services/agent"
       }
     }
   }

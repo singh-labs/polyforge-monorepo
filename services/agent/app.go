@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"runtime"
 
 	"github.com/singhAmandeep007/polyforge/libs/go/logmon"
@@ -38,4 +40,16 @@ func (a *App) GetSystemInfo() map[string]string {
 		"compiler": runtime.Version(),
 		"cpus":     fmt.Sprintf("%d", runtime.NumCPU()),
 	}
+}
+
+func (a *App) GetStats() map[string]interface{} {
+	resp, err := http.Get("http://localhost:8080/api/v1/stats")
+	if err != nil {
+		a.log.Error("failed to get stats", "error", err)
+		return map[string]interface{}{"error": err.Error()}
+	}
+	defer resp.Body.Close()
+	var stats map[string]interface{}
+	json.NewDecoder(resp.Body).Decode(&stats)
+	return stats
 }

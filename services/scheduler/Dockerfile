@@ -1,5 +1,5 @@
 # Scheduler — Go Service (single go.mod)
-FROM golang:1.23-alpine AS builder
+FROM golang:1.25-alpine AS builder
 WORKDIR /workspace
 
 COPY go.mod go.sum* ./
