@@ -2,9 +2,7 @@
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
-    "sharedGlobals": [
-      "{workspaceRoot}/.tool-versions"
-    ],
+    "sharedGlobals": ["{workspaceRoot}/.tool-versions"],
     "goSource": [
       "{projectRoot}/**/*.go",
       "{projectRoot}/go.mod",
@@ -38,5 +36,6 @@
       "cache": false
     }
   },
-  "defaultBase": "main"
+  "defaultBase": "main",
+  "analytics": false
 }

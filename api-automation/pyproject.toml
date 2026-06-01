@@ -1,16 +1,19 @@
 [build-system]
-requires = ["setuptools>=68.0"]
-build-backend = "setuptools.build_meta"
+requires = ["poetry-core>=1.7.0"]
+build-backend = "poetry.core.masonry.api"
 
-[project]
+[tool.poetry]
 name = "api-automation"
 version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = [
-    "requests>=2.31",
-    "pytest>=8.0",
-    "pytest-html>=4.0",
-]
+description = ""
+authors = []
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.12"
+requests = ">=2.31"
+pytest = ">=8.0"
+pytest-html = ">=4.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
